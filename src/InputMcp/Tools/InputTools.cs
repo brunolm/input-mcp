@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using InputMcp.Consent;
 using InputMcp.Input;
@@ -9,156 +10,187 @@ namespace InputMcp.Tools;
 [McpServerToolType]
 internal static class InputTools
 {
-    [McpServerTool(Name = "input_click", Title = "Click the mouse"), Description(
+    [McpServerTool(Name = "input_enable", Title = "Enable mouse and keyboard control"), Description(
         """
-        Clicks the mouse, optionally moving it first. Coordinates are virtual-desktop pixels — the
-        same space screenshot-mcp reports — so a point read off a screenshot can be clicked directly.
-        The user must approve this on a dialog before anything happens.
+        Asks the user to hand over mouse and keyboard control for a fixed number of minutes. This
+        raises a dialog only they can approve. Every other input tool refuses until they do.
+
+        Call this only when the user has asked for something that needs input control — never on your
+        own initiative, and never to retry after a refusal.
         """)]
-    internal static string Click(
-        [Description("""Which button: "left" (default), "right", or "middle".""")] string button = "left",
-        [Description("X to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? x = null,
-        [Description("Y to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? y = null,
-        [Description("Number of clicks: 1 (default), 2 for a double-click, 3 for a triple-click.")] int count = 1)
+    internal static string Enable(
+        [Description("What the control is for. Shown to the user verbatim — be specific and honest.")]
+        string intent,
+        [Description("How long control lasts, in minutes. Default 30, maximum 480.")]
+        int minutes = ConsentGate.DefaultMinutes,
+        [Description("Optional cap on the number of actions. 0 (default) means no cap; the timer is the limit.")]
+        int maxActions = 0)
     {
-        MouseButton parsed = ParseButton(button);
-        string where = x is not null && y is not null ? $"at {x},{y}" : $"at the cursor ({Describe(InputSynthesizer.CursorPosition)})";
-        string action = $"{Name(count)} {parsed.ToString().ToLowerInvariant()}-click {where}";
-
-        return Run(action, Context(), () => InputSynthesizer.Click(parsed, x, y, count));
+        return ConsentGate.Enable(intent, minutes, maxActions);
     }
 
-    [McpServerTool(Name = "input_move_mouse", Title = "Move the mouse"), Description(
-        "Moves the mouse pointer to a point in virtual-desktop pixels without clicking. The user must approve this first.")]
-    internal static string MoveMouse(
-        [Description("X in virtual-desktop pixels.")] int x,
-        [Description("Y in virtual-desktop pixels.")] int y)
-    {
-        return Run($"move the mouse to {x},{y}", Context(), () => InputSynthesizer.MoveMouse(x, y));
-    }
-
-    [McpServerTool(Name = "input_drag", Title = "Drag the mouse"), Description(
-        "Presses the mouse at one point, moves to another, and releases — for sliders, selections, and drag-and-drop. The user must approve this first.")]
-    internal static string Drag(
-        [Description("Start X in virtual-desktop pixels.")] int fromX,
-        [Description("Start Y in virtual-desktop pixels.")] int fromY,
-        [Description("End X in virtual-desktop pixels.")] int toX,
-        [Description("End Y in virtual-desktop pixels.")] int toY,
-        [Description("""Which button to hold: "left" (default), "right", or "middle".""")] string button = "left")
-    {
-        MouseButton parsed = ParseButton(button);
-        string action = $"drag with the {parsed.ToString().ToLowerInvariant()} button from {fromX},{fromY} to {toX},{toY}";
-
-        return Run(action, Context(), () => InputSynthesizer.Drag(fromX, fromY, toX, toY, parsed));
-    }
-
-    [McpServerTool(Name = "input_scroll", Title = "Scroll the wheel"), Description(
-        "Scrolls the mouse wheel. Positive scrolls up (or right when horizontal), negative scrolls down (or left). The user must approve this first.")]
-    internal static string Scroll(
-        [Description("Number of wheel clicks. Positive is up/right, negative is down/left.")] int clicks,
-        [Description("Scroll horizontally instead of vertically.")] bool horizontal = false,
-        [Description("X to move to first, in virtual-desktop pixels. Omit to scroll wherever the cursor is.")] int? x = null,
-        [Description("Y to move to first, in virtual-desktop pixels. Omit to scroll wherever the cursor is.")] int? y = null)
-    {
-        if (clicks == 0)
-        {
-            throw new ArgumentException("A non-zero number of wheel clicks is required.", nameof(clicks));
-        }
-
-        string axis = horizontal ? (clicks > 0 ? "right" : "left") : (clicks > 0 ? "up" : "down");
-        string where = x is not null && y is not null ? $" at {x},{y}" : string.Empty;
-
-        return Run($"scroll {Math.Abs(clicks)} click(s) {axis}{where}", Context(),
-            () => InputSynthesizer.Scroll(clicks, horizontal, x, y));
-    }
-
-    [McpServerTool(Name = "input_type_text", Title = "Type text"), Description(
-        """
-        Types literal text into whatever window currently has focus, as if typed on the keyboard.
-        The full text is shown to the user for approval before a single character is sent. Newlines
-        are sent as Enter. For shortcuts like ctrl+s use input_press_keys instead.
-        """)]
-    internal static string TypeText(
-        [Description("The exact text to type. Shown verbatim on the approval dialog.")] string text)
-    {
-        if (string.IsNullOrEmpty(text))
-        {
-            throw new ArgumentException("There is no text to type.", nameof(text));
-        }
-
-        string preview = text.Length > 500 ? text[..500] + "…" : text;
-        string detail = string.Join(Environment.NewLine, Context(), string.Empty, "Text to type:", preview);
-
-        return Run($"type {text.Length} character(s) into the focused window", detail,
-            () => InputSynthesizer.TypeText(text));
-    }
-
-    [McpServerTool(Name = "input_press_keys", Title = "Press a key combination"), Description(
-        """
-        Presses a key or chord in the focused window, for example "enter", "ctrl+s", "alt+tab",
-        "ctrl+shift+escape". Modifiers are ctrl, shift, alt, and win. The user must approve this first.
-        """)]
-    internal static string PressKeys(
-        [Description("""The combination, for example "ctrl+s". One non-modifier key per call.""")] string keys)
-    {
-        KeyChord chord = KeyChord.Parse(keys);
-
-        return Run($"press {chord.Display}", Context(), () => InputSynthesizer.PressChord(chord));
-    }
-
-    [McpServerTool(Name = "input_arm", Title = "Approve a batch of actions"), Description(
-        """
-        Asks the user to approve unprompted input for a bounded window, so a multi-step task does not
-        raise a dialog per action. The user sees the stated purpose, the duration, and the action cap
-        on one dialog and must approve it. Only use this when the user has asked for a run of actions;
-        prefer the default per-action prompting otherwise.
-        """)]
-    internal static string Arm(
-        [Description("What the batch is for. Shown to the user verbatim — be specific and honest.")] string intent,
-        [Description("How long the approval lasts, in seconds. Default 120, maximum 900.")] int seconds = 120,
-        [Description("Maximum number of input actions the approval covers. Default 25, maximum 200.")] int maxActions = 25)
-    {
-        return ConsentGate.Arm(intent, seconds, maxActions);
-    }
-
-    [McpServerTool(Name = "input_disarm", Title = "Revoke batch approval"), Description(
-        "Revokes any active batch approval immediately, so every later action prompts again.")]
-    internal static string Disarm() => ConsentGate.Disarm();
+    [McpServerTool(Name = "input_disable", Title = "Disable mouse and keyboard control"), Description(
+        "Turns input control off immediately. Safe to call at any time — it only ever removes access.")]
+    internal static string Disable() => ConsentGate.Disable();
 
     [McpServerTool(Name = "input_status", Title = "Show input status"), Description(
         """
-        Reports the cursor position, the focused window, the virtual-desktop bounds, and whether a
-        batch approval is currently active. Read-only — it never prompts and never sends input.
+        Reports whether input control is currently enabled and for how much longer, plus the cursor
+        position, the focused window, and the virtual-desktop bounds. Read-only — it never sends input.
         """)]
     internal static string Status()
     {
         Rectangle bounds = InputSynthesizer.VirtualScreen;
 
         return string.Join(Environment.NewLine,
-            $"consent    : {ConsentGate.Describe()}",
+            $"input      : {ConsentGate.Describe()}",
             $"cursor     : {Describe(InputSynthesizer.CursorPosition)}",
             $"focused    : {InputSynthesizer.DescribeForegroundWindow()}",
             $"desktop    : {bounds.Width}x{bounds.Height} at {bounds.X},{bounds.Y}",
             $"audit log  : {AuditLog.Path}");
     }
 
-    private static string Run(string action, string detail, Action perform)
+    [McpServerTool(Name = "input_click", Title = "Click the mouse"), Description(
+        """
+        Clicks the mouse, optionally moving it first. Coordinates are virtual-desktop pixels — the
+        same space screenshot-mcp reports — so a point read off a screenshot can be clicked directly.
+        Requires input control to be enabled first.
+        """)]
+    internal static CallToolResult Click(
+        [Description("""Which button: "left" (default), "right", or "middle".""")] string button = "left",
+        [Description("X to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? x = null,
+        [Description("Y to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? y = null,
+        [Description("Number of clicks: 1 (default), 2 for a double-click, 3 for a triple-click.")] int count = 1)
     {
-        ConsentDecision decision = ConsentGate.Execute(action, detail, perform);
-
-        if (!decision.Approved)
+        return Run(() =>
         {
-            throw new InvalidOperationException(
-                $"Denied by the user: {action}. Nothing was sent. Do not retry unless the user asks again.");
-        }
+            MouseButton parsed = ParseButton(button);
+            string where = x is not null && y is not null
+                ? $"at {x},{y}"
+                : $"at the cursor ({Describe(InputSynthesizer.CursorPosition)})";
 
-        return $"Done ({decision.Source}): {action}.";
+            return ($"{Name(count)} {parsed.ToString().ToLowerInvariant()}-click {where}",
+                () => InputSynthesizer.Click(parsed, x, y, count));
+        });
     }
 
-    /// <summary>Shown on the dialog so the user can see where the input would land before approving.</summary>
-    private static string Context() => string.Join(Environment.NewLine,
-        $"Focused window : {InputSynthesizer.DescribeForegroundWindow()}",
-        $"Cursor now     : {Describe(InputSynthesizer.CursorPosition)}");
+    [McpServerTool(Name = "input_move_mouse", Title = "Move the mouse"), Description(
+        "Moves the mouse pointer to a point in virtual-desktop pixels without clicking. Requires input control to be enabled first.")]
+    internal static CallToolResult MoveMouse(
+        [Description("X in virtual-desktop pixels.")] int x,
+        [Description("Y in virtual-desktop pixels.")] int y)
+    {
+        return Run(() => ($"move the mouse to {x},{y}", () => InputSynthesizer.MoveMouse(x, y)));
+    }
+
+    [McpServerTool(Name = "input_drag", Title = "Drag the mouse"), Description(
+        "Presses the mouse at one point, moves to another, and releases — for sliders, selections, and drag-and-drop. Requires input control to be enabled first.")]
+    internal static CallToolResult Drag(
+        [Description("Start X in virtual-desktop pixels.")] int fromX,
+        [Description("Start Y in virtual-desktop pixels.")] int fromY,
+        [Description("End X in virtual-desktop pixels.")] int toX,
+        [Description("End Y in virtual-desktop pixels.")] int toY,
+        [Description("""Which button to hold: "left" (default), "right", or "middle".""")] string button = "left")
+    {
+        return Run(() =>
+        {
+            MouseButton parsed = ParseButton(button);
+
+            return ($"drag with the {parsed.ToString().ToLowerInvariant()} button from {fromX},{fromY} to {toX},{toY}",
+                () => InputSynthesizer.Drag(fromX, fromY, toX, toY, parsed));
+        });
+    }
+
+    [McpServerTool(Name = "input_scroll", Title = "Scroll the wheel"), Description(
+        "Scrolls the mouse wheel. Positive scrolls up (or right when horizontal), negative scrolls down (or left). Requires input control to be enabled first.")]
+    internal static CallToolResult Scroll(
+        [Description("Number of wheel clicks. Positive is up/right, negative is down/left.")] int clicks,
+        [Description("Scroll horizontally instead of vertically.")] bool horizontal = false,
+        [Description("X to move to first, in virtual-desktop pixels. Omit to scroll wherever the cursor is.")] int? x = null,
+        [Description("Y to move to first, in virtual-desktop pixels. Omit to scroll wherever the cursor is.")] int? y = null)
+    {
+        return Run(() =>
+        {
+            if (clicks == 0)
+            {
+                throw new ArgumentException("A non-zero number of wheel clicks is required.", nameof(clicks));
+            }
+
+            string axis = horizontal ? (clicks > 0 ? "right" : "left") : (clicks > 0 ? "up" : "down");
+            string where = x is not null && y is not null ? $" at {x},{y}" : string.Empty;
+
+            return ($"scroll {Math.Abs(clicks)} click(s) {axis}{where}",
+                () => InputSynthesizer.Scroll(clicks, horizontal, x, y));
+        });
+    }
+
+    [McpServerTool(Name = "input_type_text", Title = "Type text"), Description(
+        """
+        Types literal text into whatever window currently has focus, as if typed on the keyboard.
+        Newlines are sent as Enter. For shortcuts like ctrl+s use input_press_keys instead.
+        Requires input control to be enabled first.
+        """)]
+    internal static CallToolResult TypeText(
+        [Description("The exact text to type.")] string text)
+    {
+        return Run(() =>
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                throw new ArgumentException("There is no text to type.", nameof(text));
+            }
+
+            string preview = text.Length > 60 ? text[..60] + "…" : text;
+
+            return ($"type {text.Length} character(s) into {InputSynthesizer.DescribeForegroundWindow()}: \"{preview}\"",
+                () => InputSynthesizer.TypeText(text));
+        });
+    }
+
+    [McpServerTool(Name = "input_press_keys", Title = "Press a key combination"), Description(
+        """
+        Presses a key or chord in the focused window, for example "enter", "ctrl+s", "alt+tab",
+        "ctrl+shift+escape". Modifiers are ctrl, shift, alt, and win. Requires input control to be
+        enabled first.
+        """)]
+    internal static CallToolResult PressKeys(
+        [Description("""The combination, for example "ctrl+s". One non-modifier key per call.""")] string keys)
+    {
+        return Run(() =>
+        {
+            KeyChord chord = KeyChord.Parse(keys);
+
+            return ($"press {chord.Display}", () => InputSynthesizer.PressChord(chord));
+        });
+    }
+
+    /// <summary>
+    /// Describes the action, runs it through the gate, and reports the outcome as text the caller
+    /// can act on. Letting the exception escape would surface only "an error occurred", which hides
+    /// the difference between "you are not enabled" and a genuine failure.
+    /// </summary>
+    private static CallToolResult Run(Func<(string Action, Action Perform)> describe)
+    {
+        try
+        {
+            (string action, Action perform) = describe();
+            ConsentDecision decision = ConsentGate.Execute(action, perform);
+
+            return decision.Approved
+                ? Text($"Done: {action}. ({decision.Source})")
+                : Error($"Refused: {action}. Nothing was sent. {decision.Reason}");
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
+        {
+            return Error(exception.Message);
+        }
+    }
+
+    private static CallToolResult Text(string message) =>
+        new() { Content = [new TextContentBlock { Text = message }] };
+
+    private static CallToolResult Error(string message) =>
+        new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
 
     private static string Describe(Point point) => $"{point.X},{point.Y}";
 

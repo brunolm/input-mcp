@@ -4,10 +4,10 @@ using System.Windows.Forms;
 namespace InputMcp.Consent;
 
 /// <summary>
-/// A native, always-on-top approval prompt. It runs on its own STA thread and defaults to Deny —
-/// on a timeout, on Escape, and on the window being closed. Nothing here can be answered by the
-/// model: input tools are serialized behind the same lock that shows this dialog, so no synthetic
-/// click can reach it while it is open.
+/// The native, always-on-top prompt shown when Claude asks to be granted input control. It runs on
+/// its own STA thread and defaults to Deny — on a timeout, on Escape, and on the window being
+/// closed. Nothing here can be answered by the model: input tools are serialized behind the same
+/// lock that shows this dialog, so no synthetic click can reach it while it is open.
 /// </summary>
 internal static class ConfirmationDialog
 {
@@ -45,6 +45,7 @@ internal static class ConfirmationDialog
             Text = "Claude is asking to control your mouse and keyboard.",
             Location = new Point(16, 16),
             Size = new Size(488, 24),
+            AutoEllipsis = true,
             Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
         };
 
