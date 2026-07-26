@@ -6,7 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>input-mcp</AssemblyName>
     <RootNamespace>InputMcp</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>

@@ -17,8 +17,15 @@ internal enum MouseButton
 /// </summary>
 internal static class InputSynthesizer
 {
-    /// <summary>Windows coalesces input that arrives faster than the target window can process it.</summary>
-    private const int StepDelayMs = 12;
+    /// <summary>
+    /// Pause after each injection. Windows coalesces input that arrives faster than the target
+    /// window can process it. Raise it via INPUT_MCP_STEP_DELAY_MS for an app that still drops or
+    /// mangles keystrokes.
+    /// </summary>
+    private static readonly int StepDelayMs =
+        int.TryParse(Environment.GetEnvironmentVariable("INPUT_MCP_STEP_DELAY_MS"), out int step) && step >= 0
+            ? step
+            : 12;
 
     internal static Rectangle VirtualScreen => new(
         GetSystemMetrics(SM_XVIRTUALSCREEN),
@@ -99,29 +106,38 @@ internal static class InputSynthesizer
         Send([.. inputs]);
     }
 
+    /// <summary>
+    /// Types one character per SendInput call. Batching the whole string into a single call looks
+    /// tempting — the events would be contiguous in the input stream — but the receiving app
+    /// resolves the scan code asynchronously, so a batched run arrives as the final character
+    /// repeated. One call per character, with a pause between, is what actually lands intact.
+    /// </summary>
     internal static void TypeText(string text)
     {
         foreach (char character in text)
         {
-            // The keyboard layout has no unicode path for Enter; it needs the virtual key.
-            if (character is '\n' or '\r')
+            if (character == '\r')
             {
-                if (character == '\r')
-                {
-                    continue;
-                }
-
-                PressKey(0x0D);
                 continue;
             }
 
-            if (character == '\t')
+            // Enter and Tab have no unicode path through the layout; they need the virtual key.
+            ushort? virtualKey = character switch
             {
-                PressKey(0x09);
+                '\n' => 0x0D,
+                '\t' => 0x09,
+                _ => null,
+            };
+
+            if (virtualKey is not null)
+            {
+                Send([VirtualKey(virtualKey.Value, false)]);
+                Send([VirtualKey(virtualKey.Value, true)]);
                 continue;
             }
 
-            Send([UnicodeKey(character, false), UnicodeKey(character, true)]);
+            Send([UnicodeKey(character, false)]);
+            Send([UnicodeKey(character, true)]);
         }
     }
 
