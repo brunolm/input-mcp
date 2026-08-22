@@ -174,9 +174,6 @@ internal static class InputSynthesizer
         return written > 0 ? new string(buffer, 0, written) : "(untitled)";
     }
 
-    private static void PressKey(ushort virtualKey) =>
-        Send([VirtualKey(virtualKey, false), VirtualKey(virtualKey, true)]);
-
     private static void Send(INPUT[] inputs)
     {
         uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());

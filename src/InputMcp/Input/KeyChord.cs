@@ -10,6 +10,14 @@ internal sealed record KeyChord(IReadOnlyList<ushort> Modifiers, ushort Key, str
     private const ushort VK_MENU = 0x12;
     private const ushort VK_LWIN = 0x5B;
 
+    private static readonly (ushort Key, string Name)[] ModifierDisplayOrder =
+    [
+        (VK_CONTROL, "ctrl"),
+        (VK_SHIFT, "shift"),
+        (VK_MENU, "alt"),
+        (VK_LWIN, "win"),
+    ];
+
     private static readonly Dictionary<string, ushort> ModifierNames = new(StringComparer.OrdinalIgnoreCase)
     {
         ["ctrl"] = VK_CONTROL,
@@ -50,8 +58,10 @@ internal sealed record KeyChord(IReadOnlyList<ushort> Modifiers, ushort Key, str
     };
 
     /// <summary>
-    /// Parses "ctrl+shift+p" style input. Single characters are resolved through the active keyboard
-    /// layout, so punctuation follows the user's layout rather than a hardcoded US mapping.
+    /// Parses "ctrl+shift+p" style input. Single characters are resolved through the keyboard layout
+    /// of the window that will receive them, so punctuation follows that layout rather than a
+    /// hardcoded US mapping, and a character the layout only reaches with a modifier held gains that
+    /// modifier.
     /// </summary>
     internal static KeyChord Parse(string chord)
     {
@@ -68,16 +78,13 @@ internal sealed record KeyChord(IReadOnlyList<ushort> Modifiers, ushort Key, str
 
         List<ushort> modifiers = [];
         ushort? key = null;
+        string keyName = string.Empty;
 
         foreach (string part in parts)
         {
             if (ModifierNames.TryGetValue(part, out ushort modifier))
             {
-                if (!modifiers.Contains(modifier))
-                {
-                    modifiers.Add(modifier);
-                }
-
+                Hold(modifiers, modifier);
                 continue;
             }
 
@@ -88,7 +95,14 @@ internal sealed record KeyChord(IReadOnlyList<ushort> Modifiers, ushort Key, str
                     nameof(chord));
             }
 
-            key = ResolveKey(part, chord);
+            (ushort resolved, IReadOnlyList<ushort> implied) = ResolveKey(part, chord);
+            key = resolved;
+            keyName = part.ToLowerInvariant();
+
+            foreach (ushort extra in implied)
+            {
+                Hold(modifiers, extra);
+            }
         }
 
         if (key is null)
@@ -98,33 +112,101 @@ internal sealed record KeyChord(IReadOnlyList<ushort> Modifiers, ushort Key, str
                 nameof(chord));
         }
 
-        return new KeyChord(modifiers, key.Value, Normalize(parts));
+        return new KeyChord(modifiers, key.Value, Describe(modifiers, keyName));
     }
 
-    private static ushort ResolveKey(string part, string chord)
+    private static (ushort Key, IReadOnlyList<ushort> Implied) ResolveKey(string part, string chord)
     {
         if (NamedKeys.TryGetValue(part, out ushort named))
         {
-            return named;
+            return (named, []);
         }
 
         if (part.Length > 1 && (part[0] is 'f' or 'F') && int.TryParse(part[1..], out int number) && number is >= 1 and <= 24)
         {
-            return (ushort)(0x70 + number - 1);
+            return ((ushort)(0x70 + number - 1), []);
         }
 
         if (part.Length == 1)
         {
-            short scan = VkKeyScan(part[0]);
+            short scan = VkKeyScanEx(part[0], ForegroundKeyboardLayout());
             if (scan != -1)
             {
-                return (ushort)(scan & 0xFF);
+                return ((ushort)(scan & 0xFF), ImpliedModifiers(part[0], scan));
             }
         }
 
         throw new ArgumentException($"Unknown key \"{part}\" in \"{chord}\".", nameof(chord));
     }
 
-    private static string Normalize(string[] parts) =>
-        string.Join("+", parts.Select(p => p.ToLowerInvariant()));
+    /// <summary>
+    /// The layout of the window that will receive the keystroke. A thread keeps the layout it started
+    /// with unless it pumps input-language changes, and this process never does, so its own layout
+    /// goes stale the moment the user switches input language.
+    /// </summary>
+    private static nint ForegroundKeyboardLayout()
+    {
+        nint window = GetForegroundWindow();
+        if (window == 0)
+        {
+            return GetKeyboardLayout(0);
+        }
+
+        uint thread = GetWindowThreadProcessId(window, 0);
+        return GetKeyboardLayout(thread);
+    }
+
+    /// <summary>
+    /// VkKeyScanEx reports the shift state the layout needs to reach a character in the high byte:
+    /// bit 0 shift, bit 1 ctrl, bit 2 alt. Dropping it degrades "?" to "/" and an AltGr character to
+    /// its unmodified base key.
+    ///
+    /// Letters and digits are excluded: for those, chord notation names the key rather than the
+    /// character. "ctrl+S" means ctrl+s, and "ctrl+1" has to reach the 1 key even on a layout like
+    /// AZERTY where that character itself is shifted.
+    /// </summary>
+    private static IReadOnlyList<ushort> ImpliedModifiers(char character, short scan)
+    {
+        if (char.IsLetterOrDigit(character))
+        {
+            return [];
+        }
+
+        int state = (scan >> 8) & 0xFF;
+        List<ushort> implied = [];
+
+        if ((state & 1) != 0)
+        {
+            implied.Add(VK_SHIFT);
+        }
+
+        if ((state & 2) != 0)
+        {
+            implied.Add(VK_CONTROL);
+        }
+
+        if ((state & 4) != 0)
+        {
+            implied.Add(VK_MENU);
+        }
+
+        return implied;
+    }
+
+    private static void Hold(List<ushort> modifiers, ushort modifier)
+    {
+        if (modifiers.Contains(modifier))
+        {
+            return;
+        }
+
+        modifiers.Add(modifier);
+    }
+
+    /// <summary>Describes what is actually pressed, implied modifiers included, not what was asked for.</summary>
+    private static string Describe(List<ushort> modifiers, string key) =>
+        string.Join("+", ModifierDisplayOrder
+            .Where(entry => modifiers.Contains(entry.Key))
+            .Select(entry => entry.Name)
+            .Append(key));
 }

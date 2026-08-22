@@ -94,11 +94,19 @@ internal static partial class NativeMethods
     internal static partial bool SetProcessDpiAwarenessContext(nint value);
 
     // char needs runtime marshalling, which LibraryImport won't generate without disabling it assembly-wide.
-    [DllImport("user32.dll", EntryPoint = "VkKeyScanW", CharSet = CharSet.Unicode)]
-    internal static extern short VkKeyScan(char character);
+    [DllImport("user32.dll", EntryPoint = "VkKeyScanExW", CharSet = CharSet.Unicode)]
+    internal static extern short VkKeyScanEx(char character, nint layout);
 
     [LibraryImport("user32.dll", EntryPoint = "GetForegroundWindow")]
     internal static partial nint GetForegroundWindow();
+
+    /// <summary>Pass 0 for <paramref name="processId"/> to skip the process-id out-parameter.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "GetWindowThreadProcessId")]
+    internal static partial uint GetWindowThreadProcessId(nint hWnd, nint processId);
+
+    /// <summary>Keyboard layout of the given thread, or of the calling thread when passed 0.</summary>
+    [LibraryImport("user32.dll", EntryPoint = "GetKeyboardLayout")]
+    internal static partial nint GetKeyboardLayout(uint threadId);
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int GetWindowText(nint hWnd, [Out] char[] text, int maxCount);

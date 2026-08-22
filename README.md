@@ -22,8 +22,14 @@ can be clicked directly.
 
 **Key chords** take modifiers `ctrl` / `shift` / `alt` / `win` plus one key: `enter`, `tab`, `esc`,
 `space`, `backspace`, `delete`, `insert`, arrows, `home`, `end`, `pageup`, `pagedown`, `f1`–`f24`,
-or any single character. Single characters resolve through the **active keyboard layout**, so
-punctuation follows your layout rather than a hardcoded US map.
+or any single character. Single characters resolve through the keyboard layout of the **focused
+window**, so punctuation follows that layout rather than a hardcoded US map.
+
+A character the layout only reaches with a modifier held gains that modifier automatically: on a US
+layout `ctrl+?` sends ctrl+shift+`/`, and an AltGr character such as `²` on ABNT2 sends ctrl+alt+`2`.
+Letters and digits are exempt, because there the chord names the key and not the character: `ctrl+S`
+means ctrl+s, and `ctrl+1` reaches the 1 key even on AZERTY, where `1` is itself a shifted character.
+The tool's reply names the combination that actually went out, implied modifiers included.
 
 ## Coordinates
 
