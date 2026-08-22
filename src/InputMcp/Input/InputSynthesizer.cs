@@ -99,6 +99,7 @@ internal static class InputSynthesizer
                 {
                     mouseData = unchecked((uint)(clicks * WHEEL_DELTA)),
                     dwFlags = horizontal ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL,
+                    dwExtraInfo = InputSignature,
                 },
             },
         });
@@ -184,6 +185,7 @@ internal static class InputSynthesizer
                 + "An elevated window may be blocking input from this process.");
         }
 
+        UserActivityGuard.NoteSynthesized(CursorPosition);
         Thread.Sleep(StepDelayMs);
     }
 
@@ -197,6 +199,7 @@ internal static class InputSynthesizer
                 dx = Normalize(target.X, VirtualScreen.X, VirtualScreen.Width),
                 dy = Normalize(target.Y, VirtualScreen.Y, VirtualScreen.Height),
                 dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
+                dwExtraInfo = InputSignature,
             },
         },
     };
@@ -204,7 +207,7 @@ internal static class InputSynthesizer
     private static INPUT MouseButtonEvent(uint flags) => new()
     {
         type = INPUT_MOUSE,
-        u = new INPUTUNION { mi = new MOUSEINPUT { dwFlags = flags } },
+        u = new INPUTUNION { mi = new MOUSEINPUT { dwFlags = flags, dwExtraInfo = InputSignature } },
     };
 
     private static INPUT VirtualKey(ushort key, bool up) => new()
@@ -212,7 +215,12 @@ internal static class InputSynthesizer
         type = INPUT_KEYBOARD,
         u = new INPUTUNION
         {
-            ki = new KEYBDINPUT { wVk = key, dwFlags = up ? KEYEVENTF_KEYUP : 0 },
+            ki = new KEYBDINPUT
+            {
+                wVk = key,
+                dwFlags = up ? KEYEVENTF_KEYUP : 0,
+                dwExtraInfo = InputSignature,
+            },
         },
     };
 
@@ -225,6 +233,7 @@ internal static class InputSynthesizer
             {
                 wScan = character,
                 dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0),
+                dwExtraInfo = InputSignature,
             },
         },
     };

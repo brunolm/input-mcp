@@ -9,6 +9,9 @@ namespace InputMcp.Tools;
 [McpServerToolType]
 internal static class InputTools
 {
+    private const int MaxRepeat = 1000;
+    private const int MaxSteps = 500;
+
     [McpServerTool(Name = "input_click", Title = "Click the mouse"), Description(
         """
         Clicks the mouse, optionally moving it first. Coordinates are virtual-desktop pixels — the
@@ -18,30 +21,72 @@ internal static class InputTools
         [Description("""Which button: "left" (default), "right", or "middle".""")] string button = "left",
         [Description("X to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? x = null,
         [Description("Y to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? y = null,
-        [Description("Number of clicks: 1 (default), 2 for a double-click, 3 for a triple-click.")] int count = 1)
+        [Description("Number of clicks: 1 (default), 2 for a double-click, 3 for a triple-click.")] int count = 1,
+        [Description("Repeat the whole click this many times, 1 by default. The user can still stop it partway.")] int repeat = 1,
+        [Description("Milliseconds to wait between repeats. Default 30.")] int intervalMs = 30)
     {
         return Run(() =>
         {
+            if (repeat is < 1 or > MaxRepeat)
+            {
+                throw new ArgumentException($"Repeat has to be between 1 and {MaxRepeat}.", nameof(repeat));
+            }
+
+            if (intervalMs < 0)
+            {
+                throw new ArgumentException("The interval between repeats cannot be negative.", nameof(intervalMs));
+            }
+
             MouseButton parsed = ParseButton(button);
+            string name = parsed.ToString().ToLowerInvariant();
             string where = x is not null && y is not null
                 ? $"at {x},{y}"
                 : $"at the cursor ({Describe(InputSynthesizer.CursorPosition)})";
 
-            InputSynthesizer.Click(parsed, x, y, count);
-            return $"{Name(count)} {parsed.ToString().ToLowerInvariant()}-click {where}";
+            Repeat(repeat, intervalMs, "clicks", _ => InputSynthesizer.Click(parsed, x, y, count));
+
+            return repeat == 1
+                ? $"{Name(count)} {name}-click {where}"
+                : $"{repeat} {name}-clicks {where}, {intervalMs}ms apart";
         });
     }
 
     [McpServerTool(Name = "input_move_mouse", Title = "Move the mouse"), Description(
-        "Moves the mouse pointer to a point in virtual-desktop pixels without clicking.")]
+        """
+        Moves the mouse pointer to a point in virtual-desktop pixels without clicking. Raise steps to
+        travel there gradually instead of jumping, for hover effects and anything that ignores a
+        pointer that teleports.
+        """)]
     internal static CallToolResult MoveMouse(
         [Description("X in virtual-desktop pixels.")] int x,
-        [Description("Y in virtual-desktop pixels.")] int y)
+        [Description("Y in virtual-desktop pixels.")] int y,
+        [Description("How many steps to divide the journey into. 1 (default) jumps straight there.")] int steps = 1,
+        [Description("Milliseconds to wait between steps. Default 10.")] int intervalMs = 10)
     {
         return Run(() =>
         {
-            InputSynthesizer.MoveMouse(x, y);
-            return $"moved the mouse to {x},{y}";
+            if (steps is < 1 or > MaxSteps)
+            {
+                throw new ArgumentException($"Steps has to be between 1 and {MaxSteps}.", nameof(steps));
+            }
+
+            if (intervalMs < 0)
+            {
+                throw new ArgumentException("The interval between steps cannot be negative.", nameof(intervalMs));
+            }
+
+            Point from = InputSynthesizer.CursorPosition;
+            Point to = new(x, y);
+
+            Repeat(steps, intervalMs, "steps", step =>
+            {
+                Point next = Interpolate(from, to, step + 1, steps);
+                InputSynthesizer.MoveMouse(next.X, next.Y);
+            });
+
+            return steps == 1
+                ? $"moved the mouse to {x},{y}"
+                : $"moved the mouse to {x},{y} over {steps} steps, {intervalMs}ms apart";
         });
     }
 
@@ -134,8 +179,16 @@ internal static class InputTools
         return string.Join(Environment.NewLine,
             $"cursor  : {Describe(InputSynthesizer.CursorPosition)}",
             $"focused : {InputSynthesizer.DescribeForegroundWindow()}",
-            $"desktop : {bounds.Width}x{bounds.Height} at {bounds.X},{bounds.Y}");
+            $"desktop : {bounds.Width}x{bounds.Height} at {bounds.X},{bounds.Y}",
+            $"guard   : {UserActivityGuard.Describe()}");
     }
+
+    [McpServerTool(Name = "input_resume", Title = "Resume halted input"), Description(
+        """
+        Clears a halt raised by the user touching the mouse or keyboard, arming the input tools again.
+        The halt means the user intervened on purpose, so ask them before calling this.
+        """)]
+    internal static string Resume() => $"Done: {UserActivityGuard.Resume()}.";
 
     /// <summary>
     /// Reports the outcome as text the caller can act on. Letting the exception escape would surface
@@ -145,6 +198,7 @@ internal static class InputTools
     {
         try
         {
+            UserActivityGuard.EnsureClear();
             return new CallToolResult { Content = [new TextContentBlock { Text = $"Done: {perform()}." }] };
         }
         catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
@@ -156,6 +210,36 @@ internal static class InputTools
             };
         }
     }
+
+    /// <summary>
+    /// Performs an action a number of times, re-reading the halt between iterations. Run checks once,
+    /// before the first pass, which is enough only while a call lasts a few milliseconds — anything
+    /// repeated runs for as long as it is told to, and has to stay interruptible throughout.
+    /// </summary>
+    private static void Repeat(int times, int intervalMs, string noun, Action<int> perform)
+    {
+        for (int done = 0; done < times; done++)
+        {
+            string? halt = UserActivityGuard.HaltReason;
+            if (halt is not null)
+            {
+                throw new InvalidOperationException(
+                    $"Stopped after {done} of {times} {noun} because {halt}. "
+                    + "The user interrupted deliberately — ask before calling input_resume.");
+            }
+
+            if (done > 0)
+            {
+                Thread.Sleep(intervalMs);
+            }
+
+            perform(done);
+        }
+    }
+
+    private static Point Interpolate(Point from, Point to, int step, int steps) => new(
+        from.X + (int)Math.Round((to.X - from.X) * (double)step / steps),
+        from.Y + (int)Math.Round((to.Y - from.Y) * (double)step / steps));
 
     private static string Describe(Point point) => $"{point.X},{point.Y}";
 

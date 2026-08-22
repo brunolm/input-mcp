@@ -7,6 +7,8 @@ using InputMcp.Input;
 // coordinates and clicks land in the wrong place on scaled displays.
 NativeMethods.SetProcessDpiAwarenessContext(NativeMethods.DpiAwarenessPerMonitorV2);
 
+UserActivityGuard.Start();
+
 HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
 
 // stdout carries the MCP protocol, so all logging has to go to stderr.

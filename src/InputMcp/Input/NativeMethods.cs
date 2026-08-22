@@ -26,6 +26,19 @@ internal static partial class NativeMethods
 
     internal const int WHEEL_DELTA = 120;
 
+    internal const int WH_KEYBOARD_LL = 13;
+    internal const int WH_MOUSE_LL = 14;
+
+    internal const int WM_MOUSEMOVE = 0x0200;
+    internal const int WM_KEYDOWN = 0x0100;
+    internal const int WM_SYSKEYDOWN = 0x0104;
+
+    /// <summary>
+    /// Stamped into dwExtraInfo on every event this process sends. Windows carries the value through
+    /// to the low-level hooks untouched, which is what lets the guard tell our input from a human's.
+    /// </summary>
+    internal static readonly nint InputSignature = 0x494E5031;
+
     internal const int SM_XVIRTUALSCREEN = 76;
     internal const int SM_YVIRTUALSCREEN = 77;
     internal const int SM_CXVIRTUALSCREEN = 78;
@@ -79,6 +92,39 @@ internal static partial class NativeMethods
         public INPUTUNION u;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MSLLHOOKSTRUCT
+    {
+        public POINT pt;
+        public uint mouseData;
+        public uint flags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode;
+        public uint scanCode;
+        public uint flags;
+        public uint time;
+        public nint dwExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct MSG
+    {
+        public nint hwnd;
+        public uint message;
+        public nint wParam;
+        public nint lParam;
+        public uint time;
+        public POINT pt;
+    }
+
+    internal delegate nint HookProc(int code, nint wParam, nint lParam);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     internal static partial uint SendInput(uint count, [In] INPUT[] inputs, int size);
 
@@ -110,4 +156,17 @@ internal static partial class NativeMethods
 
     [LibraryImport("user32.dll", EntryPoint = "GetWindowTextW", StringMarshalling = StringMarshalling.Utf16)]
     internal static partial int GetWindowText(nint hWnd, [Out] char[] text, int maxCount);
+
+    // The hook callbacks marshal as delegates, which LibraryImport does not generate.
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)]
+    internal static extern nint SetWindowsHookEx(int idHook, HookProc callback, nint module, uint threadId);
+
+    [DllImport("user32.dll", EntryPoint = "CallNextHookEx")]
+    internal static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", EntryPoint = "GetMessageW")]
+    internal static extern int GetMessage(out MSG message, nint window, uint filterMin, uint filterMax);
+
+    [DllImport("kernel32.dll", EntryPoint = "GetModuleHandleW", CharSet = CharSet.Unicode)]
+    internal static extern nint GetModuleHandle(string? name);
 }
