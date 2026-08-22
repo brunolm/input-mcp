@@ -46,9 +46,15 @@ session) will report a different number on a scaled monitor — that reader is w
 ```powershell
 git clone https://github.com/brunolm/input-mcp.git
 cd input-mcp
-dotnet publish src/InputMcp -c Release -o publish
+.\publish.ps1
 claude mcp add input -- "<repo>\publish\input-mcp.exe"
 ```
+
+`publish.ps1` wraps `dotnet publish src/InputMcp -c Release -o publish` and reports what it replaced.
+It earns its keep on the *second* publish: a connected server holds `publish\input-mcp.exe` open, so
+the script names the process and stops rather than failing on an opaque file lock. Disconnect the
+`input` server in your client first, or pass `-Force` to have the script stop it. Either way,
+reconnect afterwards — the client goes on running the old build until it relaunches the executable.
 
 Or in an MCP client config file:
 
