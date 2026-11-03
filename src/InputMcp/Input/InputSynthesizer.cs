@@ -42,11 +42,31 @@ internal static class InputSynthesizer
         Send([MouseMove(target)]);
     }
 
-    internal static void Click(MouseButton button, int? x, int? y, int count)
+    /// <summary>
+    /// With <paramref name="holdMs"/> at 0 the whole click goes out as one batch. Above 0, press and
+    /// release are sent separately with the hold between them — apps that poll button state once per
+    /// frame (games especially) never see a press and release that land inside the same frame.
+    /// </summary>
+    internal static void Click(MouseButton button, int? x, int? y, int count, int holdMs)
     {
         if (count is < 1 or > 3)
         {
             throw new ArgumentOutOfRangeException(nameof(count), count, "Click count must be 1, 2, or 3.");
+        }
+
+        (uint down, uint up) = ButtonFlags(button);
+
+        if (holdMs > 0)
+        {
+            MoveIfGiven(x, y);
+            for (int i = 0; i < count; i++)
+            {
+                Send([MouseButtonEvent(down)]);
+                Thread.Sleep(holdMs);
+                Send([MouseButtonEvent(up)]);
+            }
+
+            return;
         }
 
         List<INPUT> inputs = [];
@@ -56,7 +76,6 @@ internal static class InputSynthesizer
             inputs.Add(MouseMove(Clamp(x.Value, y.Value)));
         }
 
-        (uint down, uint up) = ButtonFlags(button);
         for (int i = 0; i < count; i++)
         {
             inputs.Add(MouseButtonEvent(down));
@@ -64,6 +83,18 @@ internal static class InputSynthesizer
         }
 
         Send([.. inputs]);
+    }
+
+    internal static void PressButton(MouseButton button, int? x, int? y)
+    {
+        MoveIfGiven(x, y);
+        Send([MouseButtonEvent(ButtonFlags(button).Down)]);
+    }
+
+    internal static void ReleaseButton(MouseButton button, int? x, int? y)
+    {
+        MoveIfGiven(x, y);
+        Send([MouseButtonEvent(ButtonFlags(button).Up)]);
     }
 
     internal static void Drag(int fromX, int fromY, int toX, int toY, MouseButton button)
@@ -187,6 +218,14 @@ internal static class InputSynthesizer
 
         UserActivityGuard.NoteSynthesized(CursorPosition);
         Thread.Sleep(StepDelayMs);
+    }
+
+    private static void MoveIfGiven(int? x, int? y)
+    {
+        if (x is not null && y is not null)
+        {
+            Send([MouseMove(Clamp(x.Value, y.Value))]);
+        }
     }
 
     private static INPUT MouseMove(Point target) => new()

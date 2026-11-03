@@ -12,9 +12,10 @@ can be clicked directly.
 
 | Tool | What it does |
 |---|---|
-| `input_click` | Click at a point or in place; left/right/middle, single/double/triple, optionally repeated |
+| `input_click` | Click at a point or in place; left/right/middle, single/double/triple, optionally repeated; `holdMs` holds the press for apps that ignore instant clicks |
 | `input_move_mouse` | Move the pointer without clicking, jumping or travelling there over several steps |
 | `input_drag` | Press, move, release — sliders, selections, drag-and-drop |
+| `input_mouse_down` / `input_mouse_up` | Press or release a button on its own, for custom holds and multi-step drags |
 | `input_scroll` | Wheel scroll, vertical or horizontal |
 | `input_type_text` | Type literal text into the focused window |
 | `input_press_keys` | A key or chord: `enter`, `ctrl+s`, `alt+tab`, `ctrl+shift+escape` |

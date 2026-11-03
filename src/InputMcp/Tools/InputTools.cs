@@ -11,6 +11,7 @@ internal static class InputTools
 {
     private const int MaxRepeat = 1000;
     private const int MaxSteps = 500;
+    private const int MaxHoldMs = 10000;
 
     [McpServerTool(Name = "input_click", Title = "Click the mouse"), Description(
         """
@@ -23,7 +24,8 @@ internal static class InputTools
         [Description("Y to move to first, in virtual-desktop pixels. Omit to click where the cursor already is.")] int? y = null,
         [Description("Number of clicks: 1 (default), 2 for a double-click, 3 for a triple-click.")] int count = 1,
         [Description("Repeat the whole click this many times, 1 by default. The user can still stop it partway.")] int repeat = 1,
-        [Description("Milliseconds to wait between repeats. Default 30.")] int intervalMs = 30)
+        [Description("Milliseconds to wait between repeats. Default 30.")] int intervalMs = 30,
+        [Description("Milliseconds to hold the button down before releasing. Default 0 sends press and release together; raise it (50–150) for games and apps that ignore instant clicks.")] int holdMs = 0)
     {
         return Run(() =>
         {
@@ -37,17 +39,56 @@ internal static class InputTools
                 throw new ArgumentException("The interval between repeats cannot be negative.", nameof(intervalMs));
             }
 
+            if (holdMs is < 0 or > MaxHoldMs)
+            {
+                throw new ArgumentException($"The hold has to be between 0 and {MaxHoldMs}ms.", nameof(holdMs));
+            }
+
             MouseButton parsed = ParseButton(button);
             string name = parsed.ToString().ToLowerInvariant();
             string where = x is not null && y is not null
                 ? $"at {x},{y}"
                 : $"at the cursor ({Describe(InputSynthesizer.CursorPosition)})";
 
-            Repeat(repeat, intervalMs, "clicks", _ => InputSynthesizer.Click(parsed, x, y, count));
+            Repeat(repeat, intervalMs, "clicks", _ => InputSynthesizer.Click(parsed, x, y, count, holdMs));
 
+            string held = holdMs > 0 ? $", held {holdMs}ms" : string.Empty;
             return repeat == 1
-                ? $"{Name(count)} {name}-click {where}"
-                : $"{repeat} {name}-clicks {where}, {intervalMs}ms apart";
+                ? $"{Name(count)} {name}-click {where}{held}"
+                : $"{repeat} {name}-clicks {where}, {intervalMs}ms apart{held}";
+        });
+    }
+
+    [McpServerTool(Name = "input_mouse_down", Title = "Press a mouse button"), Description(
+        """
+        Presses a mouse button and leaves it held, optionally moving first. Pair with input_mouse_up —
+        the button stays down until released, so always release it, even after an error in between.
+        """)]
+    internal static CallToolResult MouseDown(
+        [Description("""Which button: "left" (default), "right", or "middle".""")] string button = "left",
+        [Description("X to move to first, in virtual-desktop pixels. Omit to press where the cursor already is.")] int? x = null,
+        [Description("Y to move to first, in virtual-desktop pixels. Omit to press where the cursor already is.")] int? y = null)
+    {
+        return Run(() =>
+        {
+            MouseButton parsed = ParseButton(button);
+            InputSynthesizer.PressButton(parsed, x, y);
+            return $"pressed the {parsed.ToString().ToLowerInvariant()} button at {Describe(InputSynthesizer.CursorPosition)}";
+        });
+    }
+
+    [McpServerTool(Name = "input_mouse_up", Title = "Release a mouse button"), Description(
+        "Releases a mouse button pressed with input_mouse_down, optionally moving first so the release lands elsewhere.")]
+    internal static CallToolResult MouseUp(
+        [Description("""Which button: "left" (default), "right", or "middle".""")] string button = "left",
+        [Description("X to move to first, in virtual-desktop pixels. Omit to release where the cursor already is.")] int? x = null,
+        [Description("Y to move to first, in virtual-desktop pixels. Omit to release where the cursor already is.")] int? y = null)
+    {
+        return Run(() =>
+        {
+            MouseButton parsed = ParseButton(button);
+            InputSynthesizer.ReleaseButton(parsed, x, y);
+            return $"released the {parsed.ToString().ToLowerInvariant()} button at {Describe(InputSynthesizer.CursorPosition)}";
         });
     }
 
